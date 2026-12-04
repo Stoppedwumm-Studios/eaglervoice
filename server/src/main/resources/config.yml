@@ -1,0 +1,4 @@
+# For authenticated TURN use "turn:host:3478;username;password".
+# These settings are distributed to voice clients.
+ice-servers:
+  - "stun:stun.l.google.com:19302"

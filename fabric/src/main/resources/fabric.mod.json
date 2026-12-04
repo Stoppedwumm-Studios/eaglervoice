@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "eaglervoice",
+  "version": "0.1.0",
+  "name": "EaglerVoice",
+  "description": "Cross-client WebRTC voice chat for Minecraft 1.8.8",
+  "environment": "client",
+  "mixins": ["eaglervoice.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.8.8",
+    "java": ">=8"
+  }
+}

@@ -1,0 +1,7 @@
+name: EaglerVoice
+main: net.stoppedwumm.eaglervoice.EaglerVoicePlugin
+version: 0.1.0
+description: Shared WebRTC voice signaling for Eaglercraft and Java Edition
+permissions:
+  eaglervoice.use:
+    default: true
