@@ -1,0 +1,39 @@
+name: Compile EaglerVoice
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test Minecraft 1.8.8 JARs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 8
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Compile and run tests
+        run: python3 build.py
+
+      - name: Upload Forge, Legacy Fabric, and Spigot JARs
+        uses: actions/upload-artifact@v7
+        with:
+          name: eaglervoice-1.8.8
+          path: build/libs/*.jar
+          if-no-files-found: error
+          compression-level: 0
