@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "net.stoppedwumm.eaglervoice.mixin",
   "compatibilityLevel": "JAVA_8",
-  "client": ["MinecraftTickMixin"],
+  "client": ["MinecraftTickMixin", "PauseMenuMixin", "ScreenMouseMixin", "HudMixin"],
   "injectors": { "defaultRequire": 1 }
 }

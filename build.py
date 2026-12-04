@@ -33,12 +33,12 @@ def fetch(url):
     return path
 
 
-def compile_java(name, modules, dependencies):
+def compile_java(name, modules, dependencies, source_set="main"):
     target = BUILD / "classes" / name
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     sources = [str(file) for module in modules for file in
-               sorted((ROOT / module / "src/main/java").rglob("*.java"))]
+               sorted((ROOT / module / "src" / source_set / "java").rglob("*.java"))]
     javac = os.environ.get("JAVAC", "javac")
     subprocess.run([javac, "-source", "8", "-target", "8", "-encoding", "UTF-8", "-proc:none",
                     "-classpath", os.pathsep.join(map(str, dependencies)), "-d", str(target), *sources], check=True)
@@ -92,6 +92,10 @@ def main():
         classes = compile_java(loader, ("common", "client", loader), [dependency, netty, gson, lwjgl, webrtc])
         package(f"{loader}-1.8.8", [classes, ROOT / loader / "src/main/resources"],
                 [webrtc, *natives], license_file)
+
+    input_tests = compile_java("client-test", ("client",), [classes], source_set="test")
+    subprocess.run(["java", "-cp", os.pathsep.join(map(str, (input_tests, classes))),
+                    "net.stoppedwumm.eaglervoice.TalkControlTest"], check=True)
 
 
 if __name__ == "__main__":

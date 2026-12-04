@@ -23,11 +23,16 @@ public final class GameVoice {
         return thread;
     });
 
+    private static final TalkControl microphone = new TalkControl();
+
     private static MinecraftAccess game;
+    private static VoiceSettings settings;
+    private static VoiceMenu menu;
+    private static boolean menuDisabled;
     private static volatile Connection active;
     private static boolean disabled;
     private static boolean toggleDown;
-    private static boolean talkDown;
+    private static boolean transmitting;
 
     private GameVoice() {}
 
@@ -38,11 +43,14 @@ public final class GameVoice {
         try {
             if (game == null) {
                 game = new MinecraftAccess(fabric);
+                settings = new VoiceSettings(game.settingsFile());
             }
             Channel channel = game.connection();
             Connection connection = active;
             if (connection != null && connection.channel != channel) {
                 active = null;
+                microphone.update(settings.mode(), Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_V), false);
+                transmitting = false;
                 if (connection.channel.pipeline().get(HANDLER) == connection) {
                     connection.channel.eventLoop().execute(() -> {
                         if (connection.channel.pipeline().get(HANDLER) == connection) {
@@ -58,15 +66,18 @@ public final class GameVoice {
                 active = next;
             }
 
-            boolean focused = active != null && Keyboard.isCreated() && Display.isActive() && game.gameFocused();
-            boolean toggle = focused && Keyboard.isKeyDown(Keyboard.KEY_F8);
-            boolean talk = focused && Keyboard.isKeyDown(Keyboard.KEY_V);
-            if (active != null) {
-                Connection current = active;
-                if (toggle && !toggleDown) {
+            Connection current = active;
+            boolean keyboardReady = Keyboard.isCreated();
+            boolean focused = current != null && keyboardReady && Display.isActive() && game.gameFocused();
+            boolean toggle = keyboardReady && Keyboard.isKeyDown(Keyboard.KEY_F8);
+            boolean switching = focused && toggle && !toggleDown;
+            boolean talk = microphone.update(settings.mode(), keyboardReady && Keyboard.isKeyDown(Keyboard.KEY_V),
+                    focused && !switching && current.session.view().state == VoiceSession.State.CONNECTED);
+            if (current != null) {
+                if (switching) {
                     WORKER.execute(current.session::toggle);
                 }
-                if (talk != talkDown) {
+                if (talk != transmitting) {
                     WORKER.execute(() -> current.session.microphone(talk));
                 }
                 String message;
@@ -75,7 +86,7 @@ public final class GameVoice {
                 }
             }
             toggleDown = toggle;
-            talkDown = talk;
+            transmitting = talk;
         } catch (ReflectiveOperationException | RuntimeException e) {
             disabled = true;
             Connection connection = active;
@@ -85,6 +96,75 @@ public final class GameVoice {
             }
             LOG.log(Level.WARNING, "EaglerVoice could not initialize its Minecraft connection", e);
         }
+    }
+
+    public static void drawMenu(boolean fabric, int mouseX, int mouseY) {
+        if (game == null || disabled || menuDisabled) {
+            return;
+        }
+        try {
+            Connection current = active;
+            menu(fabric).draw(mouseX, mouseY, current == null ? VoiceSession.View.OFFLINE : current.session.view(),
+                    settings.mode());
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            disableMenu(e);
+        }
+    }
+
+    public static void drawHud(boolean fabric) {
+        if (!transmitting || game == null || disabled || menuDisabled) {
+            return;
+        }
+        try {
+            menu(fabric).drawLiveMic();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            disableMenu(e);
+        }
+    }
+
+    private static VoiceMenu menu(boolean fabric) throws ReflectiveOperationException {
+        if (menu == null) {
+            menu = new VoiceMenu(game, fabric);
+        }
+        return menu;
+    }
+
+    public static boolean menuClick() {
+        if (menu == null || disabled || menuDisabled) {
+            return false;
+        }
+        try {
+            VoiceMenu.Action action = menu.click();
+            if (action == null) {
+                return false;
+            }
+            switch (action) {
+                case HOLD:
+                    settings.setMode(TalkControl.Mode.HOLD);
+                    break;
+                case TOGGLE:
+                    settings.setMode(TalkControl.Mode.TOGGLE);
+                    break;
+                case OFF:
+                case GLOBAL:
+                    Connection current = active;
+                    if (current != null) {
+                        WORKER.execute(() -> current.session.setEnabled(action == VoiceMenu.Action.GLOBAL));
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            disableMenu(e);
+            return false;
+        }
+    }
+
+    private static void disableMenu(Exception error) {
+        menuDisabled = true;
+        LOG.log(Level.WARNING, "Could not open the EaglerVoice pause menu controls", error);
     }
 
     private static final class Connection extends ChannelInboundHandlerAdapter {

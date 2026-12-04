@@ -16,13 +16,15 @@ The backend accepts up to 16 simultaneous voice participants. The `eaglervoice.u
 | Client | Install | Use |
 | --- | --- | --- |
 | Eaglercraft | Use the linked fork through the configured WebSocket listener. | Open the existing voice menu, choose **Global** and grant microphone access. |
-| Java Edition with Forge | Use Forge **11.15.0.1655** for 1.8.8. Place the Forge jar in `mods/`. | Press **F8** in-game to join or leave. Hold **V** to transmit. |
-| Java Edition with Legacy Fabric | Install the **1.8.8** profile from the [Legacy Fabric installer](https://legacyfabric.net/downloads.html). Place the Fabric jar in `mods/`. | Press **F8** in-game to join or leave. Hold **V** to transmit. |
+| Java Edition with Forge | Use Forge **11.15.0.1655** for 1.8.8. Place the Forge jar in `mods/`. | Open the pause menu and select **Global**, or press **F8** in-game. Use **V** to talk. |
+| Java Edition with Legacy Fabric | Install the **1.8.8** profile from the [Legacy Fabric installer](https://legacyfabric.net/downloads.html). Place the Fabric jar in `mods/`. | Open the pause menu and select **Global**, or press **F8** in-game. Use **V** to talk. |
+
+The Java pause menu shows the **Voice Channel** controls in the upper-right, like Eaglercraft. Select **Hold** to transmit while holding **V**, or **Toggle** to open and close the mic with separate presses. The choice is saved locally. A red microphone indicator appears while transmitting. Opening a menu, switching away from the game, or leaving voice mutes the mic and clears the toggle.
 
 The Java mods use the system microphone and speakers without opening a browser. Use Java 8 with Forge. The mod jars include native WebRTC libraries for Windows x64, Linux x64 and ARM, and macOS x64 and ARM. The launcher and Minecraft runtime must also support the chosen architecture. Players using a completely stock Java client can still play on the server. Voice on Java Edition requires one of the client mods.
 
 ## Build
 
-Run `python3 build.py` from the repository root with a JDK and Python 3 installed. The build downloads pinned dependencies, runs the signaling tests and writes the three jars to `build/libs/`. The mod and plugin class files target Java 8.
+Run `python3 build.py` from the repository root with a JDK and Python 3 installed. The build downloads pinned dependencies, runs the signaling and microphone input tests and writes the three jars to `build/libs/`. The mod and plugin class files target Java 8.
 
 The client packages [webrtc-java](https://github.com/devopvoid/webrtc-java) and its upstream license. The server implements the EaglerXServer Voice RPC v1 wire protocol and uses Minecraft plugin messages for Java client signaling.

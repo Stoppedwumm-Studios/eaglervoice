@@ -4,9 +4,11 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 
 /** Minecraft 1.8.8 names in Legacy Fabric intermediary and Forge's runtime namespaces. */
 final class MinecraftAccess {
@@ -15,6 +17,7 @@ final class MinecraftAccess {
     private final Method networkManager;
     private final Field channel;
     private final Field screen;
+    private final Field gameDirectory;
     private final Field inGameFocus;
     private final Field player;
     private final Method addChat;
@@ -39,6 +42,7 @@ final class MinecraftAccess {
         netHandler = method(mc, fabric, "method_2960", "getNetHandler", "func_147114_u", "u");
         networkManager = method(handler, fabric, "method_6841", "getNetworkManager", "func_147298_b", "a");
         channel = field(manager, fabric, "field_8430", "channel", "field_150746_k", "k");
+        gameDirectory = field(mc, fabric, "field_3762", "mcDataDir", "field_71412_D", "v");
         screen = field(mc, fabric, "field_3816", "currentScreen", "field_71462_r", "m");
         inGameFocus = field(mc, fabric, "field_3765", "inGameHasFocus", "field_71415_G", "w");
         player = field(mc, fabric, "field_10310", "thePlayer", "field_71439_g", "h");
@@ -58,6 +62,18 @@ final class MinecraftAccess {
         Channel connection = (Channel) channel.get(networkManager.invoke(handler));
         return connection != null && connection.isActive() && connection.remoteAddress() instanceof java.net.InetSocketAddress
                 ? connection : null;
+    }
+
+    Object minecraft() {
+        return minecraft;
+    }
+
+    Object screen() throws IllegalAccessException {
+        return screen.get(minecraft);
+    }
+
+    Path settingsFile() throws IllegalAccessException {
+        return ((File) gameDirectory.get(minecraft)).toPath().resolve("config").resolve("eaglervoice.properties");
     }
 
     boolean gameFocused() throws IllegalAccessException {
@@ -89,7 +105,7 @@ final class MinecraftAccess {
         }
     }
 
-    private static Class<?> gameClass(boolean fabric, String intermediary, String mcp, String official)
+    static Class<?> gameClass(boolean fabric, String intermediary, String mcp, String official)
             throws ClassNotFoundException {
         if (fabric) {
             return Class.forName("net.minecraft." + intermediary);
@@ -101,7 +117,7 @@ final class MinecraftAccess {
         }
     }
 
-    private static Field field(Class<?> owner, boolean fabric, String intermediary, String mcp, String srg, String official)
+    static Field field(Class<?> owner, boolean fabric, String intermediary, String mcp, String srg, String official)
             throws NoSuchFieldException {
         for (String name : fabric ? new String[]{intermediary} : new String[]{mcp, srg, official}) {
             try {
@@ -115,7 +131,7 @@ final class MinecraftAccess {
         throw new NoSuchFieldException(owner.getName() + "." + (fabric ? intermediary : mcp));
     }
 
-    private static Method method(Class<?> owner, boolean fabric, String intermediary, String mcp, String srg,
+    static Method method(Class<?> owner, boolean fabric, String intermediary, String mcp, String srg,
                                  String official, Class<?>... parameters) throws NoSuchMethodException {
         for (String name : fabric ? new String[]{intermediary} : new String[]{mcp, srg, official}) {
             try {

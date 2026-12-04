@@ -4,6 +4,8 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -14,6 +16,35 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 final class VoiceSession {
+    enum State {
+        OFF(false, "Not Connected", 0xBB9999),
+        CONNECTING(true, "Connecting...", 0xFFDD77),
+        CONNECTED(true, "Connected - Global", 0x66DD66),
+        UNAVAILABLE(false, "Voice Unavailable", 0xFF7777);
+
+        final boolean enabled;
+        final String label;
+        final int color;
+
+        State(boolean enabled, String label, int color) {
+            this.enabled = enabled;
+            this.label = label;
+            this.color = color;
+        }
+    }
+
+    static final class View {
+        static final View OFFLINE = new View(State.OFF, Collections.emptyList());
+
+        final State state;
+        final List<String> listeners;
+
+        View(State state, List<String> listeners) {
+            this.state = state;
+            this.listeners = listeners;
+        }
+    }
+
     private static final Logger LOG = Logger.getLogger("EaglerVoice");
     private static final byte[] HELLO = {Wire.HELLO, 1, 1};
     private final Set<UUID> roster = new HashSet<>();
@@ -22,7 +53,7 @@ final class VoiceSession {
     private final Consumer<String> status;
     private WebRtcVoice voice;
     private boolean waiting;
-    private boolean joined;
+    private volatile View view = View.OFFLINE;
     private int attempt;
     private long pong;
 
@@ -32,25 +63,45 @@ final class VoiceSession {
         this.status = status;
     }
 
+    View view() {
+        return view;
+    }
+
+    private void state(State state) {
+        view = new View(state, Collections.emptyList());
+    }
+
     void toggle() {
-        if (voice != null || waiting) {
+        setEnabled(!view.state.enabled);
+    }
+
+    void setEnabled(boolean enabled) {
+        if (!enabled) {
+            if (view.state == State.OFF) {
+                return;
+            }
             leave(true);
             status.accept("Voice off.");
             return;
         }
+        if (view.state.enabled) {
+            return;
+        }
         waiting = true;
+        state(State.CONNECTING);
         int request = ++attempt;
         send.accept(HELLO);
         worker.schedule(() -> {
             if (attempt == request && waiting) {
                 waiting = false;
+                state(State.UNAVAILABLE);
                 status.accept("This server did not respond to EaglerVoice.");
             }
         }, 4, TimeUnit.SECONDS);
     }
 
     void microphone(boolean pressed) {
-        if (voice != null) {
+        if (voice != null && (!pressed || view.state == State.CONNECTED)) {
             voice.microphone(pressed);
         }
     }
@@ -58,7 +109,7 @@ final class VoiceSession {
     void leave(boolean notifyServer) {
         attempt++;
         waiting = false;
-        joined = false;
+        view = View.OFFLINE;
         roster.clear();
         if (voice != null) {
             if (notifyServer) {
@@ -86,6 +137,7 @@ final class VoiceSession {
             } else if (voice != null && input.available() == 1 && !input.readBoolean()) {
                 status.accept("Voice is unavailable or the room is full.");
                 leave(false);
+                state(State.UNAVAILABLE);
             }
             return;
         }
@@ -147,6 +199,7 @@ final class VoiceSession {
         Wire.end(input);
         waiting = false;
         if ((flags & 128) == 0) {
+            state(State.UNAVAILABLE);
             status.accept("Voice is unavailable on this server.");
             return;
         }
@@ -154,6 +207,7 @@ final class VoiceSession {
             voice = new WebRtcVoice(iceServers, worker, send);
         } catch (RuntimeException | LinkageError e) {
             LOG.log(Level.WARNING, "Could not initialize native WebRTC", e);
+            state(State.UNAVAILABLE);
             status.accept("Could not start WebRTC. Check the game log.");
             return;
         }
@@ -171,12 +225,15 @@ final class VoiceSession {
         for (int i = 0; i < count; i++) {
             next.add(Wire.uuid(input));
         }
+        List<String> listeners = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int length = input.readUnsignedByte();
             if (length > 16) {
                 throw new IOException("Invalid player name");
             }
-            input.readFully(new byte[length]);
+            byte[] name = new byte[length];
+            input.readFully(name);
+            listeners.add(new String(name, StandardCharsets.US_ASCII));
         }
         Wire.end(input);
         for (UUID id : new ArrayList<>(roster)) {
@@ -184,10 +241,10 @@ final class VoiceSession {
                 voice.drop(id);
             }
         }
-        if (!joined) {
-            joined = true;
-            status.accept("Voice on. Hold V to talk. F8 turns voice off.");
+        if (view.state != State.CONNECTED) {
+            status.accept("Voice on. Use V to talk. Change the microphone mode in the pause menu.");
         }
+        view = new View(State.CONNECTED, Collections.unmodifiableList(listeners));
         for (UUID id : next) {
             if (!roster.contains(id)) {
                 send.accept(Wire.peer(Wire.REQUEST, id));
