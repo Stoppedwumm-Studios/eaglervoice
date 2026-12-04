@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build both Minecraft 1.8.8 client mods and the Spigot signaling plugin."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ BUILD = ROOT / "build"
 CACHE = BUILD / "dependencies"
 OUT = BUILD / "libs"
 MAVEN = "https://repo.maven.apache.org/maven2"
-WEBRTC = f"{MAVEN}/dev/onvoid/webrtc/webrtc-java/0.14.0/webrtc-java-0.14.0"
+WEBRTC = f"{MAVEN}/dev/onvoid/webrtc/webrtc-java/0.20.0/webrtc-java-0.20.0"
 VERSION = "0.1.0"
 PLATFORMS = (
     "linux-x86_64", "linux-aarch64", "linux-aarch32",
@@ -58,7 +59,7 @@ def package(name, content, dependencies=(), license_file=None):
         for dependency in dependencies:
             with ZipFile(dependency) as source:
                 for entry in source.namelist():
-                    if not entry.endswith("/") and entry not in written:
+                    if not entry.endswith("/") and entry not in written and entry != "module-info.class":
                         jar.writestr(entry, source.read(entry))
                         written.add(entry)
     print(target.relative_to(ROOT), flush=True)
@@ -78,8 +79,9 @@ def main():
     lwjgl = fetch("https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/"
                   "lwjgl-2.9.4-nightly-20150209.jar")
     webrtc = fetch(f"{WEBRTC}.jar")
-    license_file = fetch("https://raw.githubusercontent.com/devopvoid/webrtc-java/v0.14.0/LICENSE")
-    natives = [fetch(f"{WEBRTC}-{platform}.jar") for platform in PLATFORMS]
+    license_file = fetch("https://raw.githubusercontent.com/devopvoid/webrtc-java/v0.20.0/LICENSE")
+    with ThreadPoolExecutor() as pool:
+        natives = list(pool.map(fetch, (f"{WEBRTC}-{platform}.jar" for platform in PLATFORMS)))
 
     server = compile_java("server", ("common", "server"), [spigot])
     tests = compile_java("test", ("test",), [server, spigot])

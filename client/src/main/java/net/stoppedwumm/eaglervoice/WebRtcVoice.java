@@ -10,6 +10,7 @@ import dev.onvoid.webrtc.RTCConfiguration;
 import dev.onvoid.webrtc.RTCIceCandidate;
 import dev.onvoid.webrtc.RTCIceServer;
 import dev.onvoid.webrtc.RTCOfferOptions;
+import dev.onvoid.webrtc.RTCRtpSender;
 import dev.onvoid.webrtc.RTCPeerConnection;
 import dev.onvoid.webrtc.RTCPeerConnectionState;
 import dev.onvoid.webrtc.RTCSdpType;
@@ -38,6 +39,7 @@ final class WebRtcVoice implements AutoCloseable {
     private final Consumer<byte[]> send;
     private final AudioDeviceModule audioDevice;
     private final PeerConnectionFactory factory;
+    private final AudioTrackSource source;
     private final AudioTrack track;
 
     WebRtcVoice(String[] iceServers, Executor worker, Consumer<byte[]> send) {
@@ -58,6 +60,7 @@ final class WebRtcVoice implements AutoCloseable {
 
         AudioDeviceModule openedDevice = null;
         PeerConnectionFactory openedFactory = null;
+        AudioTrackSource openedSource = null;
         AudioTrack openedTrack = null;
         try {
             // Initialize the audio device separately so unavailable hardware produces a Java error
@@ -68,12 +71,15 @@ final class WebRtcVoice implements AutoCloseable {
             options.echoCancellation = true;
             options.autoGainControl = true;
             options.noiseSuppression = true;
-            AudioTrackSource openedSource = openedFactory.createAudioSource(options);
+            openedSource = openedFactory.createAudioSource(options);
             openedTrack = openedFactory.createAudioTrack("eaglervoice", openedSource);
             openedTrack.setEnabled(false);
         } catch (RuntimeException | Error e) {
             if (openedTrack != null) {
                 openedTrack.dispose();
+            }
+            if (openedSource != null) {
+                openedSource.dispose();
             }
             if (openedFactory != null) {
                 openedFactory.dispose();
@@ -88,6 +94,7 @@ final class WebRtcVoice implements AutoCloseable {
         }
         audioDevice = openedDevice;
         factory = openedFactory;
+        source = openedSource;
         track = openedTrack;
     }
 
@@ -105,7 +112,10 @@ final class WebRtcVoice implements AutoCloseable {
         peers.put(id, peer);
         try {
             peer.connection = factory.createPeerConnection(config, peer);
-            if (peer.connection == null || peer.connection.addTrack(track, Collections.singletonList("voice")) == null) {
+            if (peer.connection != null) {
+                peer.sender = peer.connection.addTrack(track, Collections.singletonList("voice"));
+            }
+            if (peer.sender == null) {
                 peer.fail();
             } else if (offer) {
                 peer.connection.createOffer(new RTCOfferOptions(), peer.descriptionObserver());
@@ -168,7 +178,16 @@ final class WebRtcVoice implements AutoCloseable {
     void drop(UUID id) {
         Peer peer = peers.remove(id);
         if (peer != null && peer.connection != null) {
-            peer.connection.close();
+            try {
+                if (peer.sender != null) {
+                    peer.connection.removeTrack(peer.sender);
+                }
+            } finally {
+                peer.connection.close();
+                if (peer.sender != null) {
+                    peer.sender.dispose();
+                }
+            }
         }
     }
 
@@ -178,6 +197,7 @@ final class WebRtcVoice implements AutoCloseable {
             drop(id);
         }
         track.dispose();
+        source.dispose();
         factory.dispose();
         audioDevice.dispose();
     }
@@ -199,6 +219,7 @@ final class WebRtcVoice implements AutoCloseable {
         final ArrayList<JsonObject> remoteCandidates = new ArrayList<>();
         final ArrayList<JsonObject> localCandidates = new ArrayList<>();
         RTCPeerConnection connection;
+        RTCRtpSender sender;
         String remoteSdp;
         boolean settingRemote;
         boolean localDescriptionSent;
